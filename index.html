@@ -9,17 +9,110 @@
 <meta name="apple-mobile-web-app-title" content="ComprasPro">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>ComprasPro</title>
-<link rel="manifest" href="./manifest.json">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛍️</text></svg>">
 
+<!-- =========================================================
+     1. CONFIGURAÇÃO PWA (ÍCONES PNG REAIS) & CACHE OFFLINE
+     ========================================================= -->
 <script>
-window.addEventListener('load', function () {
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('./sw.js').catch(function () {});
+window._deferredInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', function (e) {
+  e.preventDefault();
+  window._deferredInstallPrompt = e;
+});
+
+function generatePngIcon(size) {
+  try {
+    var c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    var ctx = c.getContext('2d');
+    var r = Math.round(size * 0.22);
+
+    ctx.fillStyle = '#101c2e';
+    ctx.beginPath();
+    ctx.moveTo(r, 0);
+    ctx.lineTo(size - r, 0);
+    ctx.quadraticCurveTo(size, 0, size, r);
+    ctx.lineTo(size, size - r);
+    ctx.quadraticCurveTo(size, size, size - r, size);
+    ctx.lineTo(r, size);
+    ctx.quadraticCurveTo(0, size, 0, size - r);
+    ctx.lineTo(0, r);
+    ctx.quadraticCurveTo(0, 0, r, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold ' + Math.round(size * 0.34) + 'px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('CP', size / 2, size * 0.46);
+
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = '600 ' + Math.round(size * 0.12) + 'px system-ui, -apple-system, sans-serif';
+    ctx.fillText('COMPRAS', size / 2, size * 0.72);
+
+    return c.toDataURL('image/png');
+  } catch (e) {
+    return '';
   }
+}
+
+window.addEventListener('load', function () {
+  try {
+    var icon192 = generatePngIcon(192);
+    var icon512 = generatePngIcon(512);
+    var baseUrl = location.href.split('#')[0].split('?')[0];
+    var scopeUrl = baseUrl.endsWith('/') ? baseUrl : baseUrl.replace(/[^/]*$/, '');
+
+    if (icon192 && icon512) {
+      var appleTouch = document.createElement('link');
+      appleTouch.rel = 'apple-touch-icon';
+      appleTouch.href = icon192;
+      document.head.appendChild(appleTouch);
+
+      var manifest = {
+        name: 'ComprasPro',
+        short_name: 'ComprasPro',
+        description: 'Controle rápido e offline de compras, peças, gastos de viagem e relatórios.',
+        start_url: baseUrl,
+        scope: scopeUrl,
+        display: 'standalone',
+        orientation: 'portrait',
+        background_color: '#eceff3',
+        theme_color: '#101c2e',
+        icons: [
+          { src: icon192, sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: icon512, sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
+        ]
+      };
+      var blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+      var link = document.createElement('link');
+      link.rel = 'manifest';
+      link.href = URL.createObjectURL(blob);
+      document.head.appendChild(link);
+    }
+  } catch (e) {}
+
+  try {
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      var swCode = [
+        "const CACHE='compraspro-gh-v1';",
+        "self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(CACHE).then(c=>c.addAll(['./',location.href]).catch(()=>{})));});",
+        "self.addEventListener('activate',e=>{e.waitUntil(self.clients.claim());});",
+        "self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;e.respondWith(caches.match(e.request).then(cached=>cached||fetch(e.request).then(resp=>{if(resp&&resp.status===200){const copy=resp.clone();caches.open(CACHE).then(c=>c.put(e.request,copy)).catch(()=>{});}return resp;}).catch(()=>caches.match('./'))));});"
+      ].join('');
+      var swBlob = new Blob([swCode], { type: 'application/javascript' });
+      navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(function () {});
+    }
+  } catch (e) {}
 }, { once: true });
 </script>
 
+<!-- =========================================================
+     2. ESTILOS DO APLICATIVO
+     ========================================================= -->
 <style>
 :root{
   --bg:#eceff3;
@@ -44,6 +137,7 @@ body{
 button,input,select,textarea{font:inherit;color:inherit}
 #app{max-width:560px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column}
 
+/* Cabeçalho */
 header{
   position:sticky;
   top:0;
@@ -72,6 +166,7 @@ header small{display:block;font-weight:400;font-size:12px;opacity:.75;margin-top
 .rbtn{background:rgba(255,255,255,.16);padding:7px 10px;line-height:1}
 .rbtn:active{background:rgba(255,255,255,.28)}
 
+/* Área principal e cartões */
 main{flex:1;padding:14px 14px 104px}
 .card{
   background:var(--sf);
@@ -94,6 +189,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--pri)}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
 
+/* Botões e KPIs */
 .btn{
   width:100%;
   padding:13px;
@@ -114,6 +210,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--pri)}
 .kpi small{color:var(--mut);font-size:12px;display:block}
 .kpi b{font-size:19px;font-weight:800}
 
+/* Listas, conferência e badges */
 .item{
   display:flex;
   align-items:flex-start;
@@ -125,6 +222,25 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--pri)}
 .item:last-child{border:0}
 .item b{display:block;font-size:15px}
 .item small{color:var(--mut);font-size:12.5px;display:block;margin-top:2px;line-height:1.35}
+.item.checked{background:#f2fbf6;border-radius:10px;padding:11px 8px;margin:2px -8px}
+.chk-wrap{display:flex;align-items:flex-start;gap:10px;flex:1}
+.chk-box{
+  width:22px;
+  height:22px;
+  min-width:22px;
+  margin-top:2px;
+  accent-color:var(--ok);
+  cursor:pointer;
+}
+.sup-note-box{
+  margin-top:8px;
+  padding:8px 10px;
+  background:#fffbeb;
+  border:1px solid #fde68a;
+  border-radius:9px;
+  font-size:13px;
+  color:#78350f;
+}
 .pill{
   font-size:11px;
   padding:3px 8px;
@@ -135,6 +251,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--pri)}
   display:inline-block;
   margin-top:4px;
 }
+.pill.ok{background:#dcfce7;color:var(--ok)}
+.pill.warn{background:#fef3c7;color:#92400e}
 .lk{
   border:0;
   background:none;
@@ -146,6 +264,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--pri)}
 }
 .lk.bad{color:var(--bad)}
 
+/* Navegação inferior */
 nav{
   position:fixed;
   bottom:0;
@@ -160,14 +279,14 @@ nav>div{
   max-width:560px;
   margin:0 auto;
   display:grid;
-  grid-template-columns:repeat(6,1fr);
+  grid-template-columns:repeat(7,1fr);
 }
 nav button{
   border:0;
   background:none;
   padding:6px 1px;
   color:var(--mut);
-  font-size:10.5px;
+  font-size:10px;
   display:flex;
   flex-direction:column;
   align-items:center;
@@ -176,6 +295,7 @@ nav button{
 }
 nav button.on{color:var(--pri);font-weight:700}
 
+/* Barras de progresso, modal, toast e chat IA */
 .bar-wrap{height:7px;background:#e5eaf2;border-radius:99px;overflow:hidden;margin-top:6px}
 .bar-fill{height:100%;background:var(--pri);border-radius:99px;transition:width .25s ease}
 .bar-fill.ok{background:var(--ok)}
@@ -234,14 +354,18 @@ nav button.on{color:var(--pri);font-weight:700}
 <div id="toast" class="toast"></div>
 
 <script>
+/* =========================================================
+   3. CONSTANTES, UTILITÁRIOS E FORMATAÇÃO
+   ========================================================= */
 const STORAGE_KEY = 'compraspro_v4';
-const VALID_TABS = ['lancamento', 'pecas', 'compras', 'gastos', 'relatorios', 'ia'];
+const VALID_TABS = ['lancamento', 'pecas', 'compras', 'gastos', 'relatorios', 'enviar', 'ia'];
 const NAV_ITEMS = [
   ['lancamento', 'lançar', '➕'],
   ['pecas', 'peças', '🏷️'],
   ['compras', 'compras', '🛍️'],
   ['gastos', 'gastos', '🧾'],
   ['relatorios', 'relatórios', '📊'],
+  ['enviar', 'enviar', '📤'],
   ['ia', 'ia', '✨']
 ];
 
@@ -333,6 +457,9 @@ function copyTextFallback(txt) {
   document.body.removeChild(ta);
 }
 
+/* =========================================================
+   4. ESTADO GLOBAL, PERSISTÊNCIA E ÍNDICES EM MEMÓRIA
+   ========================================================= */
 const _idx = {
   dirty: true,
   allMetrics: null,
@@ -353,12 +480,16 @@ function loadState() {
       tab: parsed && VALID_TABS.includes(parsed.tab) ? parsed.tab : 'lancamento',
       purchases: Array.isArray(parsed && parsed.purchases) ? parsed.purchases : [],
       expenses: Array.isArray(parsed && parsed.expenses) ? parsed.expenses : [],
+      supplierNotes: (parsed && parsed.supplierNotes && typeof parsed.supplierNotes === 'object') ? parsed.supplierNotes : {},
       draft: (parsed && parsed.draft && typeof parsed.draft === 'object')
         ? parsed.draft
         : { date: todayISO(), supplier: '', contact: '', brand: '' },
       editingId: null,
       editingExpenseId: null,
       searchCompras: (parsed && typeof parsed.searchCompras === 'string') ? parsed.searchCompras : '',
+      exportStartDate: (parsed && typeof parsed.exportStartDate === 'string') ? parsed.exportStartDate : '',
+      exportEndDate: (parsed && typeof parsed.exportEndDate === 'string') ? parsed.exportEndDate : '',
+      exportIncludeExpenses: parsed && typeof parsed.exportIncludeExpenses === 'boolean' ? parsed.exportIncludeExpenses : true,
       aiMessages: Array.isArray(parsed && parsed.aiMessages) ? parsed.aiMessages : []
     };
   } catch (e) {
@@ -370,10 +501,14 @@ const S = loadState() || {
   tab: 'lancamento',
   purchases: [],
   expenses: [],
+  supplierNotes: {},
   draft: { date: todayISO(), supplier: '', contact: '', brand: '' },
   editingId: null,
   editingExpenseId: null,
   searchCompras: '',
+  exportStartDate: '',
+  exportEndDate: '',
+  exportIncludeExpenses: true,
   aiMessages: []
 };
 
@@ -390,8 +525,12 @@ function persist(immediate = false) {
         tab: S.tab,
         purchases: S.purchases,
         expenses: S.expenses,
+        supplierNotes: S.supplierNotes || {},
         draft: S.draft,
         searchCompras: S.searchCompras,
+        exportStartDate: S.exportStartDate,
+        exportEndDate: S.exportEndDate,
+        exportIncludeExpenses: S.exportIncludeExpenses,
         aiMessages: S.aiMessages.slice(-30)
       }));
     } catch (e) {}
@@ -495,78 +634,86 @@ function getSupplierInfo(supplierName) {
   return _idx.supplierInfo.get(norm) || { supplier: norm, contact: '', brands: [], items: [] };
 }
 
+/* =========================================================
+   5. AÇÕES DE COMPRAS E FORNECEDORES
+   ========================================================= */
 function savePurchaseForm(e) {
   e.preventDefault();
-  const date = $('fDate').value || todayISO();
-  const supplier = capFirst($('fSupplier').value);
-  const contact = ($('fContact').value || '').trim();
-  const brand = ($('fBrand').value || '').trim();
-  const product = ($('fProduct').value || '').trim();
-  const qty = parseInt($('fQty').value, 10) || 0;
-  const buyPrice = parseMoney($('fBuy').value);
-  const sellPrice = parseMoney($('fSell').value);
-  const notes = ($('fNotes') ? $('fNotes').value : '').trim();
+  try {
+    const date = $('fDate').value || todayISO();
+    const supplier = capFirst($('fSupplier').value);
+    const contact = ($('fContact').value || '').trim();
+    const brand = ($('fBrand').value || '').trim();
+    const product = ($('fProduct').value || '').trim();
+    const qty = parseInt($('fQty').value, 10) || 0;
+    const buyPrice = parseMoney($('fBuy').value);
+    const sellPrice = parseMoney($('fSell').value);
+    const notes = ($('fNotes') ? $('fNotes').value : '').trim();
 
-  if (!supplier || !product || qty <= 0) {
-    toast('preencha fornecedor, produto e quantidade');
-    return;
-  }
+    if (!supplier || !product || qty <= 0) {
+      toast('preencha fornecedor, produto e quantidade');
+      return;
+    }
 
-  if (S.editingId) {
-    const idx = S.purchases.findIndex(x => x.id === S.editingId);
-    if (idx >= 0) {
-      const oldSupplier = capFirst(S.purchases[idx].supplier);
-      S.purchases[idx] = {
-        ...S.purchases[idx],
-        date,
-        supplier,
-        contact,
-        brand,
-        product,
-        qty,
-        buyPrice,
-        sellPrice,
-        notes
-      };
-      const allBrandsInput = $('fAllBrands') ? $('fAllBrands').value : '';
-      const parsedBrands = allBrandsInput.split(',').map(b => b.trim()).filter(Boolean);
+    if (S.editingId) {
+      const idx = S.purchases.findIndex(x => x.id === S.editingId);
+      if (idx >= 0) {
+        const oldSupplier = capFirst(S.purchases[idx].supplier);
+        S.purchases[idx] = {
+          ...S.purchases[idx],
+          date,
+          supplier,
+          contact,
+          brand,
+          product,
+          qty,
+          buyPrice,
+          sellPrice,
+          notes
+        };
+        const allBrandsInput = $('fAllBrands') ? $('fAllBrands').value : '';
+        const parsedBrands = allBrandsInput.split(',').map(b => b.trim()).filter(Boolean);
 
-      for (let i = 0; i < S.purchases.length; i++) {
-        const item = S.purchases[i];
-        const itemSup = capFirst(item.supplier);
-        if (itemSup === oldSupplier || itemSup === supplier) {
-          item.supplier = supplier;
-          if (contact) item.contact = contact;
-          if (parsedBrands.length === 1 && !item.brand) item.brand = parsedBrands[0];
+        for (let i = 0; i < S.purchases.length; i++) {
+          const item = S.purchases[i];
+          const itemSup = capFirst(item.supplier);
+          if (itemSup === oldSupplier || itemSup === supplier) {
+            item.supplier = supplier;
+            if (contact) item.contact = contact;
+            if (parsedBrands.length === 1 && !item.brand) item.brand = parsedBrands[0];
+          }
         }
       }
+      S.editingId = null;
+      invalidateIndexes();
+      persist();
+      toast('lançamento e fornecedor atualizados');
+      renderView();
+      return;
     }
-    S.editingId = null;
+
+    S.purchases.unshift({
+      id: 'p_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      date,
+      supplier,
+      contact,
+      brand,
+      product,
+      qty,
+      buyPrice,
+      sellPrice,
+      notes,
+      received: false
+    });
+
+    S.draft = { date, supplier, contact, brand: '' };
     invalidateIndexes();
     persist();
-    toast('lançamento e fornecedor atualizados');
+    toast('produto adicionado');
     renderView();
-    return;
+  } catch (err) {
+    toast('erro ao salvar lançamento');
   }
-
-  S.purchases.unshift({
-    id: 'p_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-    date,
-    supplier,
-    contact,
-    brand,
-    product,
-    qty,
-    buyPrice,
-    sellPrice,
-    notes
-  });
-
-  S.draft = { date, supplier, contact, brand: '' };
-  invalidateIndexes();
-  persist();
-  toast('produto adicionado');
-  renderView();
 }
 
 function startEditPurchase(id) {
@@ -622,10 +769,127 @@ function removePurchase(id) {
 function removeSupplierGroup(supplierName) {
   const target = capFirst(supplierName);
   S.purchases = S.purchases.filter(x => capFirst(x.supplier) !== target);
+  if (S.supplierNotes) delete S.supplierNotes[target];
   invalidateIndexes();
   persist();
   toast('fornecedor removido');
   renderView();
+}
+
+function togglePurchaseReceived(id) {
+  const item = S.purchases.find(x => x.id === id);
+  if (!item) return;
+  item.received = !item.received;
+  persist();
+  toast(item.received ? 'peça marcada como recebida' : 'peça desmarcada');
+  renderComprasResults();
+}
+
+function openSupplierNoteModal(supplierName) {
+  const sup = capFirst(supplierName);
+  const currentNote = (S.supplierNotes && S.supplierNotes[sup]) ? S.supplierNotes[sup] : '';
+  openModal(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <h2 style="margin:0">observação · <strong>${esc(sup)}</strong></h2>
+      <button class="lk" type="button" onclick="closeModal()">fechar</button>
+    </div>
+    <form onsubmit="saveSupplierNoteModal(event, ${esc(JSON.stringify(sup))})">
+      <label>anotação geral deste fornecedor (pendências, trocas, envio, contato...)</label>
+      <textarea id="supNoteInput" rows="4" placeholder="ex: faltou 2 blusas M, combinar envio na próxima semana...">${esc(currentNote)}</textarea>
+      <div class="row" style="margin-top:10px">
+        <button class="btn ghost" type="button" onclick="closeModal()">cancelar</button>
+        <button class="btn ok" type="submit">salvar observação</button>
+      </div>
+    </form>
+  `);
+}
+
+function saveSupplierNoteModal(e, supplierName) {
+  e.preventDefault();
+  const sup = capFirst(supplierName);
+  if (!S.supplierNotes) S.supplierNotes = {};
+  const val = ($('supNoteInput') ? $('supNoteInput').value : '').trim();
+  if (val) {
+    S.supplierNotes[sup] = val;
+  } else {
+    delete S.supplierNotes[sup];
+  }
+  persist(true);
+  closeModal();
+  toast('observação do fornecedor salva');
+  renderComprasResults();
+}
+
+function openItemNoteModal(id) {
+  const item = S.purchases.find(x => x.id === id);
+  if (!item) return;
+  openModal(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <h2 style="margin:0">obs. da peça · <strong>${esc(item.product)}</strong></h2>
+      <button class="lk" type="button" onclick="closeModal()">fechar</button>
+    </div>
+    <form onsubmit="saveItemNoteModal(event, ${esc(JSON.stringify(item.id))})">
+      <label>defeito, troca, falta ou detalhe desta peça</label>
+      <textarea id="itemNoteInput" rows="4" placeholder="ex: veio com zíper travado, solicitar troca...">${esc(item.notes || '')}</textarea>
+      <div class="row" style="margin-top:10px">
+        <button class="btn ghost" type="button" onclick="closeModal()">cancelar</button>
+        <button class="btn ok" type="submit">salvar obs. da peça</button>
+      </div>
+    </form>
+  `);
+}
+
+function saveItemNoteModal(e, id) {
+  e.preventDefault();
+  const item = S.purchases.find(x => x.id === id);
+  if (!item) return;
+  item.notes = ($('itemNoteInput') ? $('itemNoteInput').value : '').trim();
+  invalidateIndexes();
+  persist(true);
+  closeModal();
+  toast('observação da peça salva');
+  renderComprasResults();
+}
+
+function appendExtraItemRowInModal() {
+  const listEl = $('sgExtraItemsList');
+  if (!listEl) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'card sg-extra-card';
+  wrap.style.cssText = 'background:#eef6ff;border:1px solid #bfdbfe;margin-top:8px;padding:10px';
+  wrap.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div style="font-size:12px;color:var(--pri);font-weight:700">novo item acrescentado</div>
+      <button class="lk bad" type="button" onclick="this.parentElement.parentElement.remove()">remover</button>
+    </div>
+    <div class="row">
+      <div>
+        <label>marca</label>
+        <input class="sg-new-brand" placeholder="marca">
+      </div>
+      <div>
+        <label>produto / peça</label>
+        <input class="sg-new-product" placeholder="ex: calça">
+      </div>
+    </div>
+    <div class="row3">
+      <div>
+        <label>qtd</label>
+        <input class="sg-new-qty" type="number" min="1" value="1">
+      </div>
+      <div>
+        <label>compra (R$)</label>
+        <input class="sg-new-buy" inputmode="numeric" value="0,00" oninput="maskCurrencyInput(this)">
+      </div>
+      <div>
+        <label>venda (R$)</label>
+        <input class="sg-new-sell" inputmode="numeric" value="0,00" oninput="maskCurrencyInput(this)">
+      </div>
+    </div>
+    <label>obs. da peça</label>
+    <input class="sg-new-notes" placeholder="defeito, tamanho, cor...">
+  `;
+  listEl.appendChild(wrap);
 }
 
 function openEditSupplierGeneralModal(supplierName) {
@@ -637,7 +901,7 @@ function openEditSupplierGeneralModal(supplierName) {
       <h2 style="margin:0">editar pedido geral · <strong>${esc(info.supplier)}</strong></h2>
       <button class="lk" type="button" onclick="closeModal()">fechar</button>
     </div>
-    <form onsubmit="saveSupplierGeneralModal(event, '${esc(info.supplier)}')">
+    <form onsubmit="saveSupplierGeneralModal(event, ${esc(JSON.stringify(info.supplier))})">
       <label>nome do fornecedor</label>
       <input id="sgName" value="${esc(info.supplier)}" required>
       <label>contato geral do fornecedor</label>
@@ -671,8 +935,12 @@ function openEditSupplierGeneralModal(supplierName) {
               <input class="sg-sell" inputmode="numeric" value="${fmtMoneyInputVal(it.sellPrice)}" oninput="maskCurrencyInput(this)">
             </div>
           </div>
+          <label>obs. da peça</label>
+          <input class="sg-notes" value="${esc(it.notes || '')}" placeholder="defeito, troca, observação...">
         </div>
       `).join('')}
+      <div id="sgExtraItemsList"></div>
+      <button class="btn ghost" type="button" style="margin-top:10px" onclick="appendExtraItemRowInModal()">➕ acrescentar peça neste pedido</button>
       <div class="row" style="margin-top:10px">
         <button class="btn ghost" type="button" onclick="closeModal()">cancelar</button>
         <button class="btn ok" type="submit">salvar tudo</button>
@@ -696,9 +964,12 @@ function saveSupplierGeneralModal(e, oldSupplierName) {
   const qtys = Array.from(document.querySelectorAll('.sg-qty')).map(el => parseInt(el.value, 10) || 1);
   const buys = Array.from(document.querySelectorAll('.sg-buy')).map(el => parseMoney(el.value));
   const sells = Array.from(document.querySelectorAll('.sg-sell')).map(el => parseMoney(el.value));
+  const notesList = Array.from(document.querySelectorAll('.sg-notes')).map(el => el.value.trim());
 
   const byId = new Map();
   for (let i = 0; i < S.purchases.length; i++) byId.set(S.purchases[i].id, S.purchases[i]);
+
+  const refDate = (ids.length && byId.get(ids[0]) && byId.get(ids[0]).date) ? byId.get(ids[0]).date : todayISO();
 
   for (let idx = 0; idx < ids.length; idx++) {
     const p = byId.get(ids[idx]);
@@ -710,12 +981,40 @@ function saveSupplierGeneralModal(e, oldSupplierName) {
       p.qty = qtys[idx];
       p.buyPrice = buys[idx];
       p.sellPrice = sells[idx];
+      p.notes = notesList[idx] || '';
     }
+  }
+
+  const extraCards = Array.from(document.querySelectorAll('.sg-extra-card'));
+  for (let i = 0; i < extraCards.length; i++) {
+    const card = extraCards[i];
+    const nProd = (card.querySelector('.sg-new-product').value || '').trim();
+    const nQty = parseInt(card.querySelector('.sg-new-qty').value, 10) || 0;
+    if (!nProd || nQty <= 0) continue;
+    S.purchases.unshift({
+      id: 'p_' + Date.now() + '_' + i + '_' + Math.random().toString(36).slice(2, 5),
+      date: refDate,
+      supplier: newSupplier,
+      contact: newContact,
+      brand: (card.querySelector('.sg-new-brand').value || '').trim(),
+      product: nProd,
+      qty: nQty,
+      buyPrice: parseMoney(card.querySelector('.sg-new-buy').value),
+      sellPrice: parseMoney(card.querySelector('.sg-new-sell').value),
+      notes: (card.querySelector('.sg-new-notes').value || '').trim(),
+      received: false
+    });
   }
 
   if (capFirst(S.draft.supplier) === capFirst(oldSupplierName)) {
     S.draft.supplier = newSupplier;
     S.draft.contact = newContact;
+  }
+
+  const oldSupNorm = capFirst(oldSupplierName);
+  if (S.supplierNotes && oldSupNorm !== newSupplier && S.supplierNotes[oldSupNorm]) {
+    S.supplierNotes[newSupplier] = S.supplierNotes[oldSupNorm];
+    delete S.supplierNotes[oldSupNorm];
   }
 
   invalidateIndexes();
@@ -725,6 +1024,9 @@ function saveSupplierGeneralModal(e, oldSupplierName) {
   renderView();
 }
 
+/* =========================================================
+   6. AÇÕES DE GASTOS DE VIAGEM
+   ========================================================= */
 function saveExpenseForm(e) {
   e.preventDefault();
   const date = $('eDate').value || todayISO();
@@ -777,6 +1079,9 @@ function removeExpense(id) {
   renderView();
 }
 
+/* =========================================================
+   7. BACKUP, RESTAURAÇÃO E DIAGNÓSTICO
+   ========================================================= */
 function exportBackupFile() {
   try {
     const payload = {
@@ -784,7 +1089,8 @@ function exportBackupFile() {
       version: 4,
       exportedAt: new Date().toISOString(),
       purchases: S.purchases,
-      expenses: S.expenses
+      expenses: S.expenses,
+      supplierNotes: S.supplierNotes || {}
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -801,112 +1107,6 @@ function exportBackupFile() {
   }
 }
 
-function triggerSingleDownload(filename, content, mimeType) {
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function downloadGithubFile(type) {
-  try {
-    if (type === 'index') {
-      const fullHtml = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
-      triggerSingleDownload('index.html', fullHtml, 'text/html;charset=utf-8');
-      toast('baixando index.html');
-      return;
-    }
-    if (type === 'manifest') {
-      const manifestContent = JSON.stringify({
-        name: 'ComprasPro',
-        short_name: 'ComprasPro',
-        description: 'Controle rápido e offline de compras, peças, gastos de viagem e relatórios.',
-        start_url: './index.html',
-        scope: './',
-        display: 'standalone',
-        orientation: 'portrait',
-        background_color: '#eceff3',
-        theme_color: '#101c2e',
-        icons: [
-          {
-            src: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23101c2e'/><text x='50' y='66' font-size='54' text-anchor='middle'>🛍️</text></svg>",
-            sizes: '192x192',
-            type: 'image/svg+xml',
-            purpose: 'any maskable'
-          },
-          {
-            src: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23101c2e'/><text x='50' y='66' font-size='54' text-anchor='middle'>🛍️</text></svg>",
-            sizes: '512x512',
-            type: 'image/svg+xml',
-            purpose: 'any maskable'
-          }
-        ]
-      }, null, 2);
-      triggerSingleDownload('manifest.json', manifestContent, 'application/manifest+json;charset=utf-8');
-      toast('baixando manifest.json');
-      return;
-    }
-    if (type === 'sw') {
-      const swContent = [
-        "const CACHE_NAME = 'compraspro-offline-v4';",
-        "const ASSETS = ['./', './index.html', './manifest.json'];",
-        "self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS)).catch(() => {})); });",
-        "self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });",
-        "self.addEventListener('fetch', (e) => { if (e.request.method !== 'GET') return; e.respondWith(caches.match(e.request).then((cached) => cached || fetch(e.request).then((resp) => { if (resp && resp.status === 200) { const copy = resp.clone(); caches.open(CACHE_NAME).then((c) => c.put(e.request, copy)).catch(() => {}); } return resp; }).catch(() => caches.match('./index.html')))); });"
-      ].join('\n');
-      triggerSingleDownload('sw.js', swContent, 'application/javascript;charset=utf-8');
-      toast('baixando sw.js');
-      return;
-    }
-    if (type === 'readme') {
-      const readmeContent = [
-        '# ComprasPro',
-        '',
-        'Aplicativo leve, rápido e instalável (PWA) para controle de compras em viagem.',
-        '',
-        '## Como publicar no GitHub Pages',
-        '1. Envie `index.html`, `manifest.json`, `sw.js` e `README.md` para a raiz do repositório.',
-        '2. Vá em Settings > Pages, selecione `main` e `/ (root)` e clique em Save.'
-      ].join('\n');
-      triggerSingleDownload('README.md', readmeContent, 'text/markdown;charset=utf-8');
-      toast('baixando README.md');
-    }
-  } catch (e) {
-    toast('erro ao gerar download');
-  }
-}
-
-function downloadAllGithubFiles() {
-  downloadGithubFile('index');
-  setTimeout(() => downloadGithubFile('manifest'), 350);
-  setTimeout(() => downloadGithubFile('sw'), 700);
-  setTimeout(() => downloadGithubFile('readme'), 1050);
-}
-
-function openGithubExportModal() {
-  openModal(`
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-      <h2 style="margin:0">📦 arquivos para github</h2>
-      <button class="lk" type="button" onclick="closeModal()">fechar</button>
-    </div>
-    <small style="color:var(--mut);display:block;margin-bottom:10px">baixe os 4 arquivos diretamente para o seu celular ou computador e suba na raiz do seu repositório GitHub:</small>
-    <button class="btn ok" type="button" onclick="downloadAllGithubFiles()">⬇️ baixar todos os 4 arquivos</button>
-    <div class="row" style="margin-top:8px">
-      <button class="btn ghost" type="button" style="margin-top:0;padding:10px;font-size:14px" onclick="downloadGithubFile('index')">1. index.html</button>
-      <button class="btn ghost" type="button" style="margin-top:0;padding:10px;font-size:14px" onclick="downloadGithubFile('manifest')">2. manifest.json</button>
-    </div>
-    <div class="row" style="margin-top:8px">
-      <button class="btn ghost" type="button" style="margin-top:0;padding:10px;font-size:14px" onclick="downloadGithubFile('sw')">3. sw.js</button>
-      <button class="btn ghost" type="button" style="margin-top:0;padding:10px;font-size:14px" onclick="downloadGithubFile('readme')">4. README.md</button>
-    </div>
-  `);
-}
-
 function importBackupFile(input) {
   const file = input && input.files && input.files[0];
   if (!file) return;
@@ -920,6 +1120,7 @@ function importBackupFile(input) {
       }
       S.purchases = data.purchases;
       S.expenses = data.expenses;
+      S.supplierNotes = (data.supplierNotes && typeof data.supplierNotes === 'object') ? data.supplierNotes : {};
       S.editingId = null;
       S.editingExpenseId = null;
       invalidateIndexes();
@@ -988,6 +1189,9 @@ function openPerfModal() {
   `);
 }
 
+/* =========================================================
+   8. TELAS (LANÇAMENTO, PEÇAS, COMPRAS, GASTOS, RELATÓRIOS)
+   ========================================================= */
 function vLancamento() {
   ensureIndexes();
   const m = _idx.allMetrics;
@@ -1031,8 +1235,8 @@ function vLancamento() {
           <small>compra ${brl(p.buyPrice)} · venda ${brl(p.sellPrice)}</small>
           ${p.notes ? `<small style="color:var(--ink)">obs: ${esc(p.notes)}</small>` : ''}
           <div style="display:flex;gap:12px;margin-top:2px">
-            <button class="lk" type="button" onclick="startEditPurchase('${esc(p.id)}')">editar</button>
-            <button class="lk bad" type="button" onclick="removePurchase('${esc(p.id)}')">remover</button>
+            <button class="lk" type="button" onclick="startEditPurchase(${esc(JSON.stringify(p.id))})">editar</button>
+            <button class="lk bad" type="button" onclick="removePurchase(${esc(JSON.stringify(p.id))})">remover</button>
           </div>
         </div>
         <div style="text-align:right">
@@ -1104,13 +1308,14 @@ function vLancamento() {
         </div>
 
         <label>observações</label>
-        <textarea id="fNotes" rows="2" placeholder="grades, cores, condições de pagamento, prazo...">${esc(formVals.notes)}</textarea>
+        <textarea id="fNotes" rows="2" placeholder="grades, cores, defeitos, condições de pagamento...">${esc(formVals.notes)}</textarea>
 
         ${editing ? `
           <div class="row">
             <button class="btn ghost" type="button" onclick="cancelEditPurchase()">cancelar</button>
             <button class="btn ok" type="submit">salvar alterações</button>
           </div>
+          <button class="btn" type="button" onclick="S.draft={date:($('fDate').value||todayISO()),supplier:capFirst($('fSupplier').value),contact:($('fContact').value||'').trim(),brand:''};S.editingId=null;renderView()">➕ acrescentar novo produto neste fornecedor</button>
         ` : `
           <button class="btn" type="submit">adicionar produto</button>
           <button class="btn ok" type="button" onclick="finalizeCurrentOrder()">finalizar pedido</button>
@@ -1170,31 +1375,40 @@ function renderComprasResults() {
   const q = (S.searchCompras || '').trim().toLowerCase();
   let m;
   let groupList;
+  let filteredItems;
 
   if (!q) {
     m = _idx.allMetrics;
+    filteredItems = S.purchases;
     groupList = Array.from(_idx.supplierGroups.entries());
   } else {
     const matched = [];
     const groups = new Map();
     for (let i = 0; i < _idx.searchable.length; i++) {
       const entry = _idx.searchable[i];
-      if (entry.haystack.includes(q)) {
+      const supNorm = capFirst(entry.item.supplier || 'Sem fornecedor');
+      const supNote = (S.supplierNotes && S.supplierNotes[supNorm]) ? S.supplierNotes[supNorm].toLowerCase() : '';
+      if (entry.haystack.includes(q) || (supNote && supNote.includes(q))) {
         const p = entry.item;
         matched.push(p);
-        const sup = capFirst(p.supplier || 'Sem fornecedor');
-        if (!groups.has(sup)) groups.set(sup, []);
-        groups.get(sup).push(p);
+        if (!groups.has(supNorm)) groups.set(supNorm, []);
+        groups.get(supNorm).push(p);
       }
     }
     m = calcMetrics(matched);
+    filteredItems = matched;
     groupList = Array.from(groups.entries());
+  }
+
+  let receivedPieces = 0;
+  for (let i = 0; i < filteredItems.length; i++) {
+    if (filteredItems[i].received) receivedPieces += (Number(filteredItems[i].qty) || 0);
   }
 
   container.innerHTML = `
     <div class="kpi">
       <div class="card"><small>total de compras</small><b>${brl(m.totalBuy)}</b></div>
-      <div class="card"><small>média de preço total</small><b>${brl(m.avgBuy)}</b></div>
+      <div class="card"><small>peças conferidas</small><b style="color:var(--ok)">${receivedPieces} / ${m.totalQty} un.</b></div>
       <div class="card"><small>lucro previsto</small><b style="color:var(--ok)">${brl(m.profit)}</b></div>
       <div class="card"><small>margem de lucro</small><b>${m.margin.toFixed(1).replace('.', ',')}%</b></div>
     </div>
@@ -1204,36 +1418,56 @@ function renderComprasResults() {
       ${groupList.length ? groupList.map(([sup, items]) => {
         const gm = calcMetrics(items);
         let contact = '';
+        let checkedCount = 0;
         for (let i = 0; i < items.length; i++) {
-          if (items[i].contact) { contact = items[i].contact; break; }
+          if (!contact && items[i].contact) contact = items[i].contact;
+          if (items[i].received) checkedCount++;
         }
+        const supNote = (S.supplierNotes && S.supplierNotes[sup]) ? S.supplierNotes[sup] : '';
         return `
           <div style="border:1px solid var(--ln);border-radius:12px;padding:10px;margin-bottom:10px">
-            <div style="background:#f3f6fa;border-radius:9px;padding:9px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px">
-              <div>
-                <div style="font-size:16px"><strong>${esc(sup)}</strong></div>
-                <small style="color:var(--mut)">${contact ? 'contato: ' + esc(contact) : 'sem contato'}</small>
+            <div style="background:#f3f6fa;border-radius:9px;padding:9px 10px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <div>
+                  <div style="font-size:16px"><strong>${esc(sup)}</strong></div>
+                  <small style="color:var(--mut)">${contact ? 'contato: ' + esc(contact) : 'sem contato'}</small>
+                </div>
+                <div style="text-align:right">
+                  <small style="color:var(--mut)">${checkedCount}/${items.length} conferido(s) · ${gm.totalQty} un.</small>
+                  <div style="font-weight:800">${brl(gm.totalBuy)}</div>
+                </div>
               </div>
-              <div style="text-align:right">
-                <small style="color:var(--mut)">${items.length} item(ns) · ${gm.totalQty} un. · média ${brl(gm.avgBuy)}</small>
-                <div style="font-weight:800">${brl(gm.totalBuy)}</div>
-              </div>
+              ${supNote ? `<div class="sup-note-box"><strong>obs. fornecedor:</strong> ${esc(supNote)}</div>` : ''}
             </div>
 
             ${items.map(it => {
               const sub = (Number(it.qty) || 0) * (Number(it.buyPrice) || 0);
               const sellSub = (Number(it.qty) || 0) * (Number(it.sellPrice) || 0);
               const mg = sellSub > 0 ? ((sellSub - sub) / sellSub) * 100 : 0;
+              const isChecked = Boolean(it.received);
               return `
-                <div class="item">
-                  <div>
-                    <b>${esc(it.product)}</b>
-                    <small>${fmtDateBR(it.date)}${it.contact ? ' · ' + esc(it.contact) : ''}${it.brand ? ' · ' + esc(it.brand) : ''}</small>
-                    <small>compra ${brl(it.buyPrice)} · venda ${brl(it.sellPrice)} · margem ${mg.toFixed(1).replace('.', ',')}%</small>
-                    ${it.notes ? `<small style="color:var(--ink)">obs: ${esc(it.notes)}</small>` : ''}
-                    <div style="display:flex;gap:12px;margin-top:2px">
-                      <button class="lk" type="button" onclick="startEditPurchase('${esc(it.id)}')">editar</button>
-                      <button class="lk bad" type="button" onclick="removePurchase('${esc(it.id)}')">remover</button>
+                <div class="item ${isChecked ? 'checked' : ''}">
+                  <div class="chk-wrap">
+                    <input
+                      class="chk-box"
+                      type="checkbox"
+                      aria-label="confirmar recebimento de ${esc(it.product)}"
+                      ${isChecked ? 'checked' : ''}
+                      onchange="togglePurchaseReceived(${esc(JSON.stringify(it.id))})"
+                    >
+                    <div>
+                      <b style="${isChecked ? 'color:var(--ok)' : ''}">${esc(it.product)}</b>
+                      <small>${fmtDateBR(it.date)}${it.contact ? ' · ' + esc(it.contact) : ''}${it.brand ? ' · ' + esc(it.brand) : ''}</small>
+                      <small>compra ${brl(it.buyPrice)} · venda ${brl(it.sellPrice)} · margem ${mg.toFixed(1).replace('.', ',')}%</small>
+                      ${it.notes ? `<div class="sup-note-box" style="margin-top:6px"><strong>obs. peça:</strong> ${esc(it.notes)}</div>` : ''}
+                      <div>
+                        <span class="pill ${isChecked ? 'ok' : 'warn'}">${isChecked ? '✓ veio / conferido' : 'pendente'}</span>
+                      </div>
+                      <div style="display:flex;gap:12px;margin-top:4px;flex-wrap:wrap">
+                        <button class="lk" type="button" onclick="openItemNoteModal(${esc(JSON.stringify(it.id))})">📝 ${it.notes ? 'editar obs. peça' : 'obs. peça'}</button>
+                        <button class="lk" type="button" onclick="startEditPurchase(${esc(JSON.stringify(it.id))})">editar</button>
+                        <button class="lk bad" type="button" onclick="removePurchase(${esc(JSON.stringify(it.id))})">remover</button>
+                      </div>
                     </div>
                   </div>
                   <div style="text-align:right">
@@ -1244,9 +1478,10 @@ function renderComprasResults() {
               `;
             }).join('')}
 
-            <div style="display:flex;justify-content:space-between;align-items:center;padding-top:8px;border-top:1px solid var(--ln);margin-top:4px">
-              <button class="lk" type="button" onclick="openEditSupplierGeneralModal('${esc(sup)}')">editar pedido geral</button>
-              <button class="lk bad" type="button" onclick="removeSupplierGroup('${esc(sup)}')">remover fornecedor</button>
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding-top:8px;border-top:1px solid var(--ln);margin-top:4px">
+              <button class="lk" type="button" onclick="openSupplierNoteModal(${esc(JSON.stringify(sup))})">📝 ${supNote ? 'editar obs.' : 'obs. fornecedor'}</button>
+              <button class="lk" type="button" onclick="openEditSupplierGeneralModal(${esc(JSON.stringify(sup))})">editar / acrescentar</button>
+              <button class="lk bad" type="button" onclick="removeSupplierGroup(${esc(JSON.stringify(sup))})">remover fornecedor</button>
             </div>
           </div>
         `;
@@ -1268,7 +1503,7 @@ function vCompras() {
       <input
         id="searchComprasInput"
         value="${esc(S.searchCompras)}"
-        placeholder="buscar fornecedor, marca ou produto..."
+        placeholder="buscar fornecedor, marca, produto ou obs..."
         oninput="onSearchComprasInput(this.value)"
       >
     </div>
@@ -1333,8 +1568,8 @@ function vGastos() {
             <b>${esc(ex.desc)}</b>
             <small>${fmtDateBR(ex.date)} · <span class="pill">${esc(ex.category)}</span></small>
             <div style="display:flex;gap:12px;margin-top:2px">
-              <button class="lk" type="button" onclick="startEditExpense('${esc(ex.id)}')">editar</button>
-              <button class="lk bad" type="button" onclick="removeExpense('${esc(ex.id)}')">remover</button>
+              <button class="lk" type="button" onclick="startEditExpense(${esc(JSON.stringify(ex.id))})">editar</button>
+              <button class="lk bad" type="button" onclick="removeExpense(${esc(JSON.stringify(ex.id))})">remover</button>
             </div>
           </div>
           <div style="text-align:right">
@@ -1346,6 +1581,9 @@ function vGastos() {
   `;
 }
 
+/* =========================================================
+   9. RELATÓRIOS CONSOLIDADOS E WHATSAPP
+   ========================================================= */
 function buildFullReportText() {
   ensureIndexes();
   const m = _idx.allMetrics;
@@ -1471,7 +1709,6 @@ function vRelatorios() {
         <button class="btn ghost" type="button" style="margin-top:0;padding:10px;font-size:14px" onclick="exportBackupFile()">💾 salvar backup</button>
         <button class="btn ghost" type="button" style="margin-top:0;padding:10px;font-size:14px" onclick="$('backupFileInput').click()">📂 restaurar backup</button>
       </div>
-      <button class="btn" type="button" style="margin-top:8px;padding:11px;font-size:14px" onclick="openGithubExportModal()">📦 baixar arquivos do app p/ github</button>
       <input id="backupFileInput" type="file" accept=".json,application/json" style="display:none" onchange="importBackupFile(this)">
     </div>
 
@@ -1545,6 +1782,308 @@ function vRelatorios() {
   `;
 }
 
+/* =========================================================
+   10. PÁGINA ENVIAR (EXPORTAÇÃO POR PERÍODO PARA OUTROS APPS)
+   ========================================================= */
+function getFilteredDataByDateRange(startDate, endDate) {
+  const start = (startDate || '').trim();
+  const end = (endDate || '').trim();
+
+  const purchases = S.purchases.filter(p => {
+    const d = p.date || '';
+    if (start && d < start) return false;
+    if (end && d > end) return false;
+    return true;
+  });
+
+  const expenses = S.expenses.filter(e => {
+    const d = e.date || '';
+    if (start && d < start) return false;
+    if (end && d > end) return false;
+    return true;
+  });
+
+  return { purchases, expenses };
+}
+
+function buildPeriodExportText() {
+  const start = S.exportStartDate || '';
+  const end = S.exportEndDate || '';
+  const includeExp = S.exportIncludeExpenses !== false;
+  const { purchases, expenses } = getFilteredDataByDateRange(start, end);
+  const m = calcMetrics(purchases);
+
+  let periodLabel = 'Todo o período';
+  if (start && end) periodLabel = `${fmtDateBR(start)} até ${fmtDateBR(end)}`;
+  else if (start) periodLabel = `A partir de ${fmtDateBR(start)}`;
+  else if (end) periodLabel = `Até ${fmtDateBR(end)}`;
+
+  const lines = [
+    '📦 EXPORTAÇÃO DE DADOS - COMPRASPRO',
+    `📅 Período: ${periodLabel}`,
+    `• Total de peças: ${m.totalQty} un.`,
+    `• Total compras: ${brl(m.totalBuy)}`,
+    `• Venda prevista: ${brl(m.totalSell)}`,
+    `• Lucro previsto: ${brl(m.profit)}`,
+    ''
+  ];
+
+  const groups = new Map();
+  for (let i = 0; i < purchases.length; i++) {
+    const p = purchases[i];
+    const sup = capFirst(p.supplier || 'Sem fornecedor');
+    if (!groups.has(sup)) groups.set(sup, []);
+    groups.get(sup).push(p);
+  }
+
+  lines.push(`🏪 COMPRAS POR FORNECEDOR (${groups.size})`);
+  if (groups.size) {
+    for (const [sup, items] of groups.entries()) {
+      const gm = calcMetrics(items);
+      const supNote = (S.supplierNotes && S.supplierNotes[sup]) ? ` | Obs. fornecedor: ${S.supplierNotes[sup]}` : '';
+      lines.push(`\n▸ ${sup} (${gm.totalQty} un. · ${brl(gm.totalBuy)})${supNote}`);
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const status = it.received ? '[✓ veio]' : '[pendente]';
+        const noteTxt = it.notes ? ` · Obs: ${it.notes}` : '';
+        const brandTxt = it.brand ? ` (${it.brand})` : '';
+        lines.push(`  - ${fmtDateBR(it.date)} | ${it.product}${brandTxt}: ${it.qty} un. x ${brl(it.buyPrice)} (venda ${brl(it.sellPrice)}) ${status}${noteTxt}`);
+      }
+    }
+  } else {
+    lines.push('Nenhuma compra encontrada neste período.');
+  }
+
+  if (includeExp) {
+    let expSum = 0;
+    for (let i = 0; i < expenses.length; i++) expSum += (Number(expenses[i].amount) || 0);
+    lines.push('');
+    lines.push(`🧾 GASTOS DE VIAGEM (${brl(expSum)})`);
+    if (expenses.length) {
+      for (let i = 0; i < expenses.length; i++) {
+        const ex = expenses[i];
+        lines.push(`  - ${fmtDateBR(ex.date)} | ${ex.category}: ${ex.desc} = ${brl(ex.amount)}`);
+      }
+      lines.push(`💰 Lucro líquido no período: ${brl(m.profit - expSum)}`);
+    } else {
+      lines.push('Nenhum gasto de viagem neste período.');
+    }
+  }
+
+  return lines.join('\n');
+}
+
+function setExportPreset(preset) {
+  const today = todayISO();
+  if (preset === 'hoje') {
+    S.exportStartDate = today;
+    S.exportEndDate = today;
+  } else if (preset === '7dias') {
+    const d = new Date();
+    d.setDate(d.getDate() - 6);
+    S.exportStartDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    S.exportEndDate = today;
+  } else {
+    S.exportStartDate = '';
+    S.exportEndDate = '';
+  }
+  persist();
+  renderView();
+}
+
+function updateExportFilter() {
+  const sEl = $('expStartDate');
+  const eEl = $('expEndDate');
+  const incEl = $('expIncludeExpenses');
+  if (sEl) S.exportStartDate = sEl.value || '';
+  if (eEl) S.exportEndDate = eEl.value || '';
+  if (incEl) S.exportIncludeExpenses = incEl.checked;
+  persist();
+  renderView();
+}
+
+function copyPeriodExportText() {
+  copyTextFallback(buildPeriodExportText());
+  toast('dados do período copiados');
+}
+
+async function sharePeriodToOtherApp() {
+  const txt = buildPeriodExportText();
+  if (navigator.share) {
+    try {
+      await navigator.share({
+        title: 'ComprasPro - Envio de Dados',
+        text: txt
+      });
+      return;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+    }
+  }
+  copyTextFallback(txt);
+  toast('texto copiado! cole no aplicativo desejado');
+}
+
+function sendPeriodWhatsApp() {
+  const txt = buildPeriodExportText();
+  window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank', 'noopener');
+}
+
+function downloadPeriodCSV() {
+  const { purchases, expenses } = getFilteredDataByDateRange(S.exportStartDate, S.exportEndDate);
+  const rows = [
+    ['Tipo', 'Data', 'Fornecedor_ou_Categoria', 'Contato', 'Marca', 'Produto_ou_Descricao', 'Quantidade', 'Valor_Compra_ou_Gasto', 'Valor_Venda', 'Conferido', 'Observacao']
+  ];
+
+  for (let i = 0; i < purchases.length; i++) {
+    const p = purchases[i];
+    rows.push([
+      'Compra',
+      p.date || '',
+      capFirst(p.supplier || ''),
+      p.contact || '',
+      p.brand || '',
+      p.product || '',
+      String(p.qty || 0),
+      String(Number(p.buyPrice || 0).toFixed(2)).replace('.', ','),
+      String(Number(p.sellPrice || 0).toFixed(2)).replace('.', ','),
+      p.received ? 'Sim' : 'Pendente',
+      p.notes || ''
+    ]);
+  }
+
+  if (S.exportIncludeExpenses !== false) {
+    for (let i = 0; i < expenses.length; i++) {
+      const ex = expenses[i];
+      rows.push([
+        'Gasto Viagem',
+        ex.date || '',
+        ex.category || '',
+        '',
+        '',
+        ex.desc || '',
+        '1',
+        String(Number(ex.amount || 0).toFixed(2)).replace('.', ','),
+        '0,00',
+        '',
+        ''
+      ]);
+    }
+  }
+
+  const csvContent = '\uFEFF' + rows.map(r =>
+    r.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(';')
+  ).join('\n');
+
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `compraspro_periodo_${S.exportStartDate || 'inicio'}_a_${S.exportEndDate || todayISO()}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  toast('planilha CSV baixada');
+}
+
+function downloadPeriodJSON() {
+  const { purchases, expenses } = getFilteredDataByDateRange(S.exportStartDate, S.exportEndDate);
+  const includedSuppliers = new Set(purchases.map(p => capFirst(p.supplier || 'Sem fornecedor')));
+  const filteredNotes = {};
+  for (const sup of includedSuppliers) {
+    if (S.supplierNotes && S.supplierNotes[sup]) filteredNotes[sup] = S.supplierNotes[sup];
+  }
+
+  const payload = {
+    app: 'ComprasPro',
+    period: {
+      startDate: S.exportStartDate || null,
+      endDate: S.exportEndDate || null
+    },
+    exportedAt: new Date().toISOString(),
+    purchases,
+    expenses: S.exportIncludeExpenses !== false ? expenses : [],
+    supplierNotes: filteredNotes
+  };
+
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `compraspro_envio_${S.exportStartDate || 'inicio'}_a_${S.exportEndDate || todayISO()}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  toast('arquivo JSON do período baixado');
+}
+
+function vEnviar() {
+  const { purchases, expenses } = getFilteredDataByDateRange(S.exportStartDate, S.exportEndDate);
+  const m = calcMetrics(purchases);
+  let expSum = 0;
+  for (let i = 0; i < expenses.length; i++) expSum += (Number(expenses[i].amount) || 0);
+  const previewText = buildPeriodExportText();
+
+  $('main').innerHTML = `
+    <div class="card">
+      <h2 style="margin-bottom:4px">📤 enviar dados por data</h2>
+      <small style="color:var(--mut);display:block;margin-bottom:10px">filtre o período e envie para WhatsApp, Excel/Planilhas, e-mail ou outro aplicativo</small>
+
+      <div class="chip-row">
+        <button class="chip" type="button" onclick="setExportPreset('hoje')">hoje</button>
+        <button class="chip" type="button" onclick="setExportPreset('7dias')">últimos 7 dias</button>
+        <button class="chip" type="button" onclick="setExportPreset('tudo')">todo o período</button>
+      </div>
+
+      <div class="row">
+        <div>
+          <label>data inicial</label>
+          <input id="expStartDate" type="date" value="${esc(S.exportStartDate)}" onchange="updateExportFilter()">
+        </div>
+        <div>
+          <label>data final</label>
+          <input id="expEndDate" type="date" value="${esc(S.exportEndDate)}" onchange="updateExportFilter()">
+        </div>
+      </div>
+
+      <label style="display:flex;align-items:center;gap:8px;margin-top:12px;cursor:pointer;color:var(--ink)">
+        <input id="expIncludeExpenses" type="checkbox" style="width:18px;height:18px" ${S.exportIncludeExpenses !== false ? 'checked' : ''} onchange="updateExportFilter()">
+        <span>incluir gastos de viagem do período (${expenses.length} lanç.)</span>
+      </label>
+    </div>
+
+    <div class="kpi">
+      <div class="card"><small>compras no período</small><b>${purchases.length} lanç. (${m.totalQty} un.)</b></div>
+      <div class="card"><small>total investido</small><b>${brl(m.totalBuy)}</b></div>
+      <div class="card"><small>gastos de viagem</small><b style="color:var(--bad)">${brl(expSum)}</b></div>
+      <div class="card"><small>lucro previsto</small><b style="color:var(--ok)">${brl(m.profit)}</b></div>
+    </div>
+
+    <div class="card">
+      <h2>escolher como enviar</h2>
+      <button class="btn" type="button" style="margin-top:0" onclick="sharePeriodToOtherApp()">📲 compartilhar com outro aplicativo</button>
+      <div class="row" style="margin-top:8px">
+        <button class="btn ok" type="button" style="margin-top:0;padding:11px;font-size:14px" onclick="sendPeriodWhatsApp()">enviar whatsapp</button>
+        <button class="btn ghost" type="button" style="margin-top:0;padding:11px;font-size:14px" onclick="copyPeriodExportText()">📋 copiar texto</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn ghost" type="button" style="margin-top:0;padding:11px;font-size:14px" onclick="downloadPeriodCSV()">📊 baixar planilha (CSV)</button>
+        <button class="btn ghost" type="button" style="margin-top:0;padding:11px;font-size:14px" onclick="downloadPeriodJSON()">📦 arquivo JSON</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>pré-visualização do envio</h2>
+      <textarea rows="11" readonly style="font-size:12.5px;background:#f8fafc">${esc(previewText)}</textarea>
+    </div>
+  `;
+}
+
+/* =========================================================
+   11. ASSISTENTE IA (ONLINE + MODO OFFLINE LOCAL)
+   ========================================================= */
 function buildAppDataSummaryForAI() {
   ensureIndexes();
   const m = _idx.allMetrics;
@@ -1553,11 +2092,12 @@ function buildAppDataSummaryForAI() {
   const suppliersSummary = Array.from(_idx.supplierGroups.entries()).map(([sup, items]) => {
     const gm = calcMetrics(items);
     const info = getSupplierInfo(sup);
-    return `- Fornecedor: ${sup} | Peças: ${gm.totalQty} un. | Total gasto: ${brl(gm.totalBuy)} | Média por peça: ${brl(gm.avgBuy)} | Venda prev.: ${brl(gm.totalSell)} | Lucro prev.: ${brl(gm.profit)} | Marcas: ${info.brands.join(', ') || 'não informada'}`;
+    const supNote = (S.supplierNotes && S.supplierNotes[sup]) ? ` | Obs. fornecedor: ${S.supplierNotes[sup]}` : '';
+    return `- Fornecedor: ${sup} | Peças: ${gm.totalQty} un. | Total gasto: ${brl(gm.totalBuy)} | Média por peça: ${brl(gm.avgBuy)} | Venda prev.: ${brl(gm.totalSell)} | Lucro prev.: ${brl(gm.profit)} | Marcas: ${info.brands.join(', ') || 'não informada'}${supNote}`;
   }).join('\n');
 
   const itemsSummary = S.purchases.map(p =>
-    `- ${p.date} | Fornecedor: ${capFirst(p.supplier)} | Marca: ${p.brand || '-'} | Produto: ${p.product} | Qtd: ${p.qty} | Compra: ${brl(p.buyPrice)} | Venda: ${brl(p.sellPrice)}${p.notes ? ' | Obs: ' + p.notes : ''}`
+    `- ${p.date} | Fornecedor: ${capFirst(p.supplier)} | Marca: ${p.brand || '-'} | Produto: ${p.product} | Qtd: ${p.qty} | Conferido: ${p.received ? 'Sim' : 'Pendente'} | Compra: ${brl(p.buyPrice)} | Venda: ${brl(p.sellPrice)}${p.notes ? ' | Obs: ' + p.notes : ''}`
   ).join('\n');
 
   const expensesSummary = S.expenses.map(e =>
@@ -1630,7 +2170,7 @@ function renderAiChatMessages() {
   const box = $('aiChatBox');
   if (!box) return;
   if (!S.aiMessages.length) {
-    box.innerHTML = `<div class="msg ai">Olá! Já tenho acesso a todas as suas compras, fornecedores/lojas, marcas, peças, médias de preço e gastos de viagem. Funciona com internet (IA completa) e também offline com os seus dados locais!</div>`;
+    box.innerHTML = `<div class="msg ai">Olá! Já tenho acesso a todas as suas compras, fornecedores/lojas, marcas, peças, conferências de recebimento e gastos de viagem. Funciona com internet (IA completa) e também offline com os seus dados locais!</div>`;
   } else {
     box.innerHTML = S.aiMessages.map(m =>
       `<div class="msg ${m.role === 'user' ? 'user' : 'ai'}">${esc(m.text)}</div>`
@@ -1737,12 +2277,16 @@ function vIa() {
   renderAiChatMessages();
 }
 
+/* =========================================================
+   12. NAVEGAÇÃO E RENDERIZAÇÃO PRINCIPAL
+   ========================================================= */
 const VIEWS = {
   lancamento: vLancamento,
   pecas: vPecas,
   compras: vCompras,
   gastos: vGastos,
   relatorios: vRelatorios,
+  enviar: vEnviar,
   ia: vIa
 };
 
@@ -1789,6 +2333,7 @@ function refreshApp() {
     if (fresh) {
       S.purchases = fresh.purchases;
       S.expenses = fresh.expenses;
+      S.supplierNotes = fresh.supplierNotes || {};
       S.draft = fresh.draft;
       S.searchCompras = fresh.searchCompras;
       S.aiMessages = fresh.aiMessages;
