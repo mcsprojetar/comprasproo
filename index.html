@@ -27,6 +27,7 @@ function generatePngIcon(size) {
     c.width = size;
     c.height = size;
     var ctx = c.getContext('2d');
+    if (!ctx) return '';
     var r = Math.round(size * 0.22);
 
     ctx.fillStyle = '#101c2e';
@@ -97,14 +98,7 @@ window.addEventListener('load', function () {
 
   try {
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      var swCode = [
-        "const CACHE='compraspro-gh-v1';",
-        "self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(CACHE).then(c=>c.addAll(['./',location.href]).catch(()=>{})));});",
-        "self.addEventListener('activate',e=>{e.waitUntil(self.clients.claim());});",
-        "self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;e.respondWith(caches.match(e.request).then(cached=>cached||fetch(e.request).then(resp=>{if(resp&&resp.status===200){const copy=resp.clone();caches.open(CACHE).then(c=>c.put(e.request,copy)).catch(()=>{});}return resp;}).catch(()=>caches.match('./'))));});"
-      ].join('');
-      var swBlob = new Blob([swCode], { type: 'application/javascript' });
-      navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(function () {});
+      navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(function () {});
     }
   } catch (e) {}
 }, { once: true });
@@ -240,6 +234,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--pri)}
   border-radius:9px;
   font-size:13px;
   color:#78350f;
+  word-break:break-word;
 }
 .pill{
   font-size:11px;
@@ -336,14 +331,17 @@ nav button.on{color:var(--pri);font-weight:700}
   opacity:0;
   pointer-events:none;
   transition:opacity .2s;
+  max-width:90vw;
+  text-align:center;
 }
 .toast.show{opacity:1}
 .chat-box{display:flex;flex-direction:column;gap:8px;max-height:52vh;overflow-y:auto;padding:4px 0}
-.msg{padding:10px 12px;border-radius:13px;font-size:14px;line-height:1.45;white-space:pre-wrap}
+.msg{padding:10px 12px;border-radius:13px;font-size:14px;line-height:1.45;white-space:pre-wrap;word-break:break-word}
 .msg.user{background:var(--pri);color:#fff;align-self:flex-end;max-width:85%}
 .msg.ai{background:#eef2f7;color:var(--ink);align-self:flex-start;max-width:92%}
 .chip-row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
 .chip{border:1px solid var(--ln);background:#f8fafc;color:var(--ink);border-radius:99px;padding:6px 10px;font-size:12px;cursor:pointer}
+.chip.on{background:var(--pri);color:#fff;border-color:var(--pri);font-weight:600}
 </style>
 </head>
 <body>
@@ -355,9 +353,10 @@ nav button.on{color:var(--pri);font-weight:700}
 
 <script>
 /* =========================================================
-   3. CONSTANTES, UTILITÁRIOS E FORMATAÇÃO
+   3. CONSTANTES, UTILITÁRIOS E SANITIZAÇÃO DEFENSIVA
    ========================================================= */
 const STORAGE_KEY = 'compraspro_v4';
+const EMERGENCY_BACKUP_KEY = 'compraspro_v4_emergency';
 const VALID_TABS = ['lancamento', 'pecas', 'compras', 'gastos', 'relatorios', 'enviar', 'ia'];
 const NAV_ITEMS = [
   ['lancamento', 'lançar', '➕'],
@@ -372,10 +371,17 @@ const NAV_ITEMS = [
 const $ = id => document.getElementById(id);
 const _brlFmt = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const _capCache = new Map();
+let _isSaving = false;
 
 function todayISO() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function normalizeISODate(val, fallback = '') {
+  const s = String(val || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  return fallback;
 }
 
 function fmtDateBR(iso) {
@@ -404,29 +410,39 @@ function esc(str) {
     .replace(/'/g, '&#39;');
 }
 
+function safeNum(val, fallback = 0) {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 function brl(val) {
-  return _brlFmt.format(Number(val) || 0);
+  return _brlFmt.format(safeNum(val, 0));
 }
 
 function fmtMoneyInputVal(val) {
-  return (Number(val) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return safeNum(val, 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 function parseMoney(str) {
-  if (typeof str === 'number') return Number.isFinite(str) ? str : 0;
+  if (typeof str === 'number') return Number.isFinite(str) && str >= 0 ? str : 0;
   const clean = String(str || '').replace(/[^\d,-]/g, '').replace(/\./g, '').replace(',', '.');
   const n = parseFloat(clean);
-  return Number.isFinite(n) ? n : 0;
+  return Number.isFinite(n) && n >= 0 ? n : 0;
 }
 
 function maskCurrencyInput(el) {
+  if (!el) return;
   const digits = String(el.value || '').replace(/\D/g, '');
   if (!digits) {
     el.value = '0,00';
     return;
   }
-  const cents = parseInt(digits, 10) / 100;
+  const cents = Math.min(parseInt(digits, 10), 99999999999) / 100;
   el.value = cents.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function genId(prefix) {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
 function toast(msg) {
@@ -435,30 +451,94 @@ function toast(msg) {
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(window._toastTimer);
-  window._toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+  window._toastTimer = setTimeout(() => t.classList.remove('show'), 2300);
 }
 
 function openModal(html) {
-  $('modalBox').innerHTML = html;
-  $('modalBg').classList.add('open');
+  const box = $('modalBox');
+  const bg = $('modalBg');
+  if (!box || !bg) return;
+  box.innerHTML = html;
+  bg.classList.add('open');
 }
 
 function closeModal() {
-  $('modalBg').classList.remove('open');
-  $('modalBox').innerHTML = '';
+  const box = $('modalBox');
+  const bg = $('modalBg');
+  if (bg) bg.classList.remove('open');
+  if (box) box.innerHTML = '';
 }
 
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape' && $('modalBg') && $('modalBg').classList.contains('open')) {
+    closeModal();
+  }
+});
+
 function copyTextFallback(txt) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).catch(() => {});
+    }
+  } catch (e) {}
   const ta = document.createElement('textarea');
   ta.value = txt;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
   document.body.appendChild(ta);
   ta.select();
-  document.execCommand('copy');
+  try { document.execCommand('copy'); } catch (e) {}
   document.body.removeChild(ta);
 }
 
+function sanitizePurchaseItem(raw, idx = 0) {
+  if (!raw || typeof raw !== 'object') return null;
+  const supplier = capFirst(raw.supplier || 'Sem fornecedor');
+  const product = String(raw.product || '').trim();
+  const qty = Math.max(1, parseInt(raw.qty, 10) || 1);
+  if (!product) return null;
+  return {
+    id: String(raw.id || '').trim() || genId('p' + idx),
+    date: normalizeISODate(raw.date, todayISO()),
+    supplier,
+    contact: String(raw.contact || '').trim(),
+    brand: String(raw.brand || '').trim(),
+    product,
+    qty,
+    buyPrice: Math.max(0, safeNum(raw.buyPrice, 0)),
+    sellPrice: Math.max(0, safeNum(raw.sellPrice, 0)),
+    notes: String(raw.notes || '').trim(),
+    received: Boolean(raw.received)
+  };
+}
+
+function sanitizeExpenseItem(raw, idx = 0) {
+  if (!raw || typeof raw !== 'object') return null;
+  const desc = String(raw.desc || '').trim();
+  const amount = Math.max(0, safeNum(raw.amount, 0));
+  if (!desc || amount <= 0) return null;
+  return {
+    id: String(raw.id || '').trim() || genId('e' + idx),
+    date: normalizeISODate(raw.date, todayISO()),
+    category: String(raw.category || 'outros').trim() || 'outros',
+    desc,
+    amount
+  };
+}
+
+function sanitizeSupplierNotes(rawNotes) {
+  const out = {};
+  if (!rawNotes || typeof rawNotes !== 'object' || Array.isArray(rawNotes)) return out;
+  for (const [k, v] of Object.entries(rawNotes)) {
+    const key = capFirst(k);
+    const val = String(v || '').trim();
+    if (key && val) out[key] = val;
+  }
+  return out;
+}
+
 /* =========================================================
-   4. ESTADO GLOBAL, PERSISTÊNCIA E ÍNDICES EM MEMÓRIA
+   4. ESTADO GLOBAL, PERSISTÊNCIA BLINDADA E ÍNDICES EM MEMÓRIA
    ========================================================= */
 const _idx = {
   dirty: true,
@@ -471,30 +551,56 @@ const _idx = {
   searchable: []
 };
 
+function parseStatePayload(rawStr) {
+  if (!rawStr) return null;
+  const parsed = JSON.parse(rawStr);
+  if (!parsed || typeof parsed !== 'object') return null;
+
+  const purchases = Array.isArray(parsed.purchases)
+    ? parsed.purchases.map((it, i) => sanitizePurchaseItem(it, i)).filter(Boolean)
+    : [];
+  const expenses = Array.isArray(parsed.expenses)
+    ? parsed.expenses.map((it, i) => sanitizeExpenseItem(it, i)).filter(Boolean)
+    : [];
+
+  return {
+    tab: VALID_TABS.includes(parsed.tab) ? parsed.tab : 'lancamento',
+    purchases,
+    expenses,
+    supplierNotes: sanitizeSupplierNotes(parsed.supplierNotes),
+    draft: (parsed.draft && typeof parsed.draft === 'object')
+      ? {
+          date: normalizeISODate(parsed.draft.date, todayISO()),
+          supplier: capFirst(parsed.draft.supplier || ''),
+          contact: String(parsed.draft.contact || '').trim(),
+          brand: String(parsed.draft.brand || '').trim()
+        }
+      : { date: todayISO(), supplier: '', contact: '', brand: '' },
+    editingId: null,
+    editingExpenseId: null,
+    searchCompras: typeof parsed.searchCompras === 'string' ? parsed.searchCompras : '',
+    filterComprasStatus: ['todas', 'conferidas', 'pendentes'].includes(parsed.filterComprasStatus) ? parsed.filterComprasStatus : 'todas',
+    filterComprasSupplier: typeof parsed.filterComprasSupplier === 'string' ? parsed.filterComprasSupplier : '',
+    filterComprasDate: normalizeISODate(parsed.filterComprasDate, ''),
+    exportStartDate: normalizeISODate(parsed.exportStartDate, ''),
+    exportEndDate: normalizeISODate(parsed.exportEndDate, ''),
+    exportIncludeExpenses: typeof parsed.exportIncludeExpenses === 'boolean' ? parsed.exportIncludeExpenses : true,
+    aiMessages: Array.isArray(parsed.aiMessages)
+      ? parsed.aiMessages.filter(m => m && (m.role === 'user' || m.role === 'ai') && typeof m.text === 'string').slice(-30)
+      : []
+  };
+}
+
 function loadState() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return {
-      tab: parsed && VALID_TABS.includes(parsed.tab) ? parsed.tab : 'lancamento',
-      purchases: Array.isArray(parsed && parsed.purchases) ? parsed.purchases : [],
-      expenses: Array.isArray(parsed && parsed.expenses) ? parsed.expenses : [],
-      supplierNotes: (parsed && parsed.supplierNotes && typeof parsed.supplierNotes === 'object') ? parsed.supplierNotes : {},
-      draft: (parsed && parsed.draft && typeof parsed.draft === 'object')
-        ? parsed.draft
-        : { date: todayISO(), supplier: '', contact: '', brand: '' },
-      editingId: null,
-      editingExpenseId: null,
-      searchCompras: (parsed && typeof parsed.searchCompras === 'string') ? parsed.searchCompras : '',
-      exportStartDate: (parsed && typeof parsed.exportStartDate === 'string') ? parsed.exportStartDate : '',
-      exportEndDate: (parsed && typeof parsed.exportEndDate === 'string') ? parsed.exportEndDate : '',
-      exportIncludeExpenses: parsed && typeof parsed.exportIncludeExpenses === 'boolean' ? parsed.exportIncludeExpenses : true,
-      aiMessages: Array.isArray(parsed && parsed.aiMessages) ? parsed.aiMessages : []
-    };
-  } catch (e) {
-    return null;
-  }
+    const primary = parseStatePayload(localStorage.getItem(STORAGE_KEY));
+    if (primary) return primary;
+  } catch (e) {}
+  try {
+    const fallback = parseStatePayload(localStorage.getItem(EMERGENCY_BACKUP_KEY));
+    if (fallback) return fallback;
+  } catch (e) {}
+  return null;
 }
 
 const S = loadState() || {
@@ -506,6 +612,9 @@ const S = loadState() || {
   editingId: null,
   editingExpenseId: null,
   searchCompras: '',
+  filterComprasStatus: 'todas',
+  filterComprasSupplier: '',
+  filterComprasDate: '',
   exportStartDate: '',
   exportEndDate: '',
   exportIncludeExpenses: true,
@@ -520,20 +629,32 @@ function invalidateIndexes() {
 
 function persist(immediate = false) {
   const writeNow = () => {
+    const serialized = JSON.stringify({
+      tab: S.tab,
+      purchases: S.purchases,
+      expenses: S.expenses,
+      supplierNotes: S.supplierNotes || {},
+      draft: S.draft,
+      searchCompras: S.searchCompras,
+      filterComprasStatus: S.filterComprasStatus,
+      filterComprasSupplier: S.filterComprasSupplier,
+      filterComprasDate: S.filterComprasDate,
+      exportStartDate: S.exportStartDate,
+      exportEndDate: S.exportEndDate,
+      exportIncludeExpenses: S.exportIncludeExpenses,
+      aiMessages: (S.aiMessages || []).slice(-30)
+    });
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        tab: S.tab,
-        purchases: S.purchases,
-        expenses: S.expenses,
-        supplierNotes: S.supplierNotes || {},
-        draft: S.draft,
-        searchCompras: S.searchCompras,
-        exportStartDate: S.exportStartDate,
-        exportEndDate: S.exportEndDate,
-        exportIncludeExpenses: S.exportIncludeExpenses,
-        aiMessages: S.aiMessages.slice(-30)
-      }));
-    } catch (e) {}
+      localStorage.setItem(STORAGE_KEY, serialized);
+      localStorage.setItem(EMERGENCY_BACKUP_KEY, serialized);
+    } catch (e) {
+      try {
+        localStorage.removeItem(EMERGENCY_BACKUP_KEY);
+        localStorage.setItem(STORAGE_KEY, serialized);
+      } catch (e2) {
+        toast('aviso: armazenamento cheio no dispositivo, salve um backup');
+      }
+    }
   };
   if (immediate) {
     clearTimeout(_persistTimer);
@@ -545,6 +666,27 @@ function persist(immediate = false) {
 }
 
 window.addEventListener('pagehide', () => persist(true));
+window.addEventListener('beforeunload', () => persist(true));
+
+window.addEventListener('storage', (ev) => {
+  if (ev.key === STORAGE_KEY && ev.newValue) {
+    try {
+      const synced = parseStatePayload(ev.newValue);
+      if (synced) {
+        S.purchases = synced.purchases;
+        S.expenses = synced.expenses;
+        S.supplierNotes = synced.supplierNotes;
+        invalidateIndexes();
+        renderView();
+      }
+    } catch (e) {}
+  }
+});
+
+window.onerror = function () {
+  toast('ocorreu um ajuste automático na tela');
+  return false;
+};
 
 function calcMetrics(list) {
   let totalQty = 0;
@@ -552,9 +694,9 @@ function calcMetrics(list) {
   let totalSell = 0;
   for (let i = 0; i < list.length; i++) {
     const p = list[i];
-    const q = Number(p.qty) || 0;
-    const b = Number(p.buyPrice) || 0;
-    const s = Number(p.sellPrice) || 0;
+    const q = safeNum(p.qty, 0);
+    const b = safeNum(p.buyPrice, 0);
+    const s = safeNum(p.sellPrice, 0);
     totalQty += q;
     totalBuy += q * b;
     totalSell += q * s;
@@ -574,7 +716,7 @@ function ensureIndexes() {
   const expCatMap = new Map();
   for (let i = 0; i < S.expenses.length; i++) {
     const ex = S.expenses[i];
-    const amt = Number(ex.amount) || 0;
+    const amt = safeNum(ex.amount, 0);
     expSum += amt;
     const cat = ex.category || 'outros';
     expCatMap.set(cat, (expCatMap.get(cat) || 0) + amt);
@@ -598,10 +740,10 @@ function ensureIndexes() {
       prodMap.set(key, { name, qty: 0, buy: 0, sell: 0, suppliers: new Set() });
     }
     const row = prodMap.get(key);
-    const q = Number(p.qty) || 0;
+    const q = safeNum(p.qty, 0);
     row.qty += q;
-    row.buy += q * (Number(p.buyPrice) || 0);
-    row.sell += q * (Number(p.sellPrice) || 0);
+    row.buy += q * safeNum(p.buyPrice, 0);
+    row.sell += q * safeNum(p.sellPrice, 0);
     row.suppliers.add(sup);
 
     searchable.push({
@@ -623,6 +765,10 @@ function ensureIndexes() {
     _idx.supplierInfo.set(sup, { supplier: sup, contact, brands: Array.from(brandSet), items });
   }
 
+  if (S.filterComprasSupplier && !groups.has(S.filterComprasSupplier)) {
+    S.filterComprasSupplier = '';
+  }
+
   _idx.productList = Array.from(prodMap.values()).sort((a, b) => b.qty - a.qty);
   _idx.searchable = searchable;
   _idx.dirty = false;
@@ -639,15 +785,17 @@ function getSupplierInfo(supplierName) {
    ========================================================= */
 function savePurchaseForm(e) {
   e.preventDefault();
+  if (_isSaving) return;
+  _isSaving = true;
   try {
-    const date = $('fDate').value || todayISO();
-    const supplier = capFirst($('fSupplier').value);
-    const contact = ($('fContact').value || '').trim();
-    const brand = ($('fBrand').value || '').trim();
-    const product = ($('fProduct').value || '').trim();
-    const qty = parseInt($('fQty').value, 10) || 0;
-    const buyPrice = parseMoney($('fBuy').value);
-    const sellPrice = parseMoney($('fSell').value);
+    const date = normalizeISODate($('fDate') && $('fDate').value, todayISO());
+    const supplier = capFirst($('fSupplier') ? $('fSupplier').value : '');
+    const contact = ($('fContact') ? $('fContact').value : '').trim();
+    const brand = ($('fBrand') ? $('fBrand').value : '').trim();
+    const product = ($('fProduct') ? $('fProduct').value : '').trim();
+    const qty = parseInt($('fQty') ? $('fQty').value : '0', 10) || 0;
+    const buyPrice = parseMoney($('fBuy') ? $('fBuy').value : 0);
+    const sellPrice = parseMoney($('fSell') ? $('fSell').value : 0);
     const notes = ($('fNotes') ? $('fNotes').value : '').trim();
 
     if (!supplier || !product || qty <= 0) {
@@ -683,17 +831,21 @@ function savePurchaseForm(e) {
             if (parsedBrands.length === 1 && !item.brand) item.brand = parsedBrands[0];
           }
         }
+        if (S.supplierNotes && oldSupplier !== supplier && S.supplierNotes[oldSupplier]) {
+          S.supplierNotes[supplier] = S.supplierNotes[oldSupplier];
+          delete S.supplierNotes[oldSupplier];
+        }
       }
       S.editingId = null;
       invalidateIndexes();
-      persist();
+      persist(true);
       toast('lançamento e fornecedor atualizados');
       renderView();
       return;
     }
 
     S.purchases.unshift({
-      id: 'p_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      id: genId('p'),
       date,
       supplier,
       contact,
@@ -708,15 +860,22 @@ function savePurchaseForm(e) {
 
     S.draft = { date, supplier, contact, brand: '' };
     invalidateIndexes();
-    persist();
+    persist(true);
     toast('produto adicionado');
     renderView();
   } catch (err) {
     toast('erro ao salvar lançamento');
+  } finally {
+    _isSaving = false;
   }
 }
 
 function startEditPurchase(id) {
+  const exists = S.purchases.some(x => x.id === id);
+  if (!exists) {
+    toast('item não encontrado');
+    return;
+  }
   S.editingId = id;
   if (S.tab !== 'lancamento') {
     S.tab = 'lancamento';
@@ -731,6 +890,17 @@ function startEditPurchase(id) {
 function cancelEditPurchase() {
   S.editingId = null;
   renderView();
+}
+
+function appendProductFromEditMode() {
+  const date = normalizeISODate($('fDate') && $('fDate').value, todayISO());
+  const supplier = capFirst($('fSupplier') ? $('fSupplier').value : '');
+  const contact = ($('fContact') ? $('fContact').value : '').trim();
+  S.draft = { date, supplier, contact, brand: '' };
+  S.editingId = null;
+  persist();
+  renderView();
+  toast('informe o novo produto deste fornecedor');
 }
 
 function finalizeCurrentOrder() {
@@ -761,7 +931,7 @@ function removePurchase(id) {
   S.purchases = S.purchases.filter(x => x.id !== id);
   if (S.editingId === id) S.editingId = null;
   invalidateIndexes();
-  persist();
+  persist(true);
   toast('item removido');
   renderView();
 }
@@ -770,8 +940,9 @@ function removeSupplierGroup(supplierName) {
   const target = capFirst(supplierName);
   S.purchases = S.purchases.filter(x => capFirst(x.supplier) !== target);
   if (S.supplierNotes) delete S.supplierNotes[target];
+  if (S.editingId && !S.purchases.some(x => x.id === S.editingId)) S.editingId = null;
   invalidateIndexes();
-  persist();
+  persist(true);
   toast('fornecedor removido');
   renderView();
 }
@@ -780,7 +951,7 @@ function togglePurchaseReceived(id) {
   const item = S.purchases.find(x => x.id === id);
   if (!item) return;
   item.received = !item.received;
-  persist();
+  persist(true);
   toast(item.received ? 'peça marcada como recebida' : 'peça desmarcada');
   renderComprasResults();
 }
@@ -951,8 +1122,8 @@ function openEditSupplierGeneralModal(supplierName) {
 
 function saveSupplierGeneralModal(e, oldSupplierName) {
   e.preventDefault();
-  const newSupplier = capFirst($('sgName').value);
-  const newContact = ($('sgContact').value || '').trim();
+  const newSupplier = capFirst($('sgName') ? $('sgName').value : '');
+  const newContact = ($('sgContact') ? $('sgContact').value : '').trim();
   if (!newSupplier) {
     toast('informe o nome do fornecedor');
     return;
@@ -961,7 +1132,7 @@ function saveSupplierGeneralModal(e, oldSupplierName) {
   const ids = Array.from(document.querySelectorAll('.sg-id')).map(el => el.value);
   const brands = Array.from(document.querySelectorAll('.sg-brand')).map(el => el.value.trim());
   const products = Array.from(document.querySelectorAll('.sg-product')).map(el => el.value.trim());
-  const qtys = Array.from(document.querySelectorAll('.sg-qty')).map(el => parseInt(el.value, 10) || 1);
+  const qtys = Array.from(document.querySelectorAll('.sg-qty')).map(el => Math.max(1, parseInt(el.value, 10) || 1));
   const buys = Array.from(document.querySelectorAll('.sg-buy')).map(el => parseMoney(el.value));
   const sells = Array.from(document.querySelectorAll('.sg-sell')).map(el => parseMoney(el.value));
   const notesList = Array.from(document.querySelectorAll('.sg-notes')).map(el => el.value.trim());
@@ -976,7 +1147,7 @@ function saveSupplierGeneralModal(e, oldSupplierName) {
     if (p) {
       p.supplier = newSupplier;
       p.contact = newContact;
-      p.brand = brands[idx];
+      p.brand = brands[idx] || '';
       if (products[idx]) p.product = products[idx];
       p.qty = qtys[idx];
       p.buyPrice = buys[idx];
@@ -988,20 +1159,22 @@ function saveSupplierGeneralModal(e, oldSupplierName) {
   const extraCards = Array.from(document.querySelectorAll('.sg-extra-card'));
   for (let i = 0; i < extraCards.length; i++) {
     const card = extraCards[i];
-    const nProd = (card.querySelector('.sg-new-product').value || '').trim();
-    const nQty = parseInt(card.querySelector('.sg-new-qty').value, 10) || 0;
+    const prodEl = card.querySelector('.sg-new-product');
+    const qtyEl = card.querySelector('.sg-new-qty');
+    const nProd = (prodEl ? prodEl.value : '').trim();
+    const nQty = parseInt(qtyEl ? qtyEl.value : '0', 10) || 0;
     if (!nProd || nQty <= 0) continue;
     S.purchases.unshift({
-      id: 'p_' + Date.now() + '_' + i + '_' + Math.random().toString(36).slice(2, 5),
+      id: genId('p' + i),
       date: refDate,
       supplier: newSupplier,
       contact: newContact,
-      brand: (card.querySelector('.sg-new-brand').value || '').trim(),
+      brand: (card.querySelector('.sg-new-brand')?.value || '').trim(),
       product: nProd,
       qty: nQty,
-      buyPrice: parseMoney(card.querySelector('.sg-new-buy').value),
-      sellPrice: parseMoney(card.querySelector('.sg-new-sell').value),
-      notes: (card.querySelector('.sg-new-notes').value || '').trim(),
+      buyPrice: parseMoney(card.querySelector('.sg-new-buy')?.value || 0),
+      sellPrice: parseMoney(card.querySelector('.sg-new-sell')?.value || 0),
+      notes: (card.querySelector('.sg-new-notes')?.value || '').trim(),
       received: false
     });
   }
@@ -1018,7 +1191,7 @@ function saveSupplierGeneralModal(e, oldSupplierName) {
   }
 
   invalidateIndexes();
-  persist();
+  persist(true);
   closeModal();
   toast('pedido geral atualizado');
   renderView();
@@ -1029,43 +1202,50 @@ function saveSupplierGeneralModal(e, oldSupplierName) {
    ========================================================= */
 function saveExpenseForm(e) {
   e.preventDefault();
-  const date = $('eDate').value || todayISO();
-  const category = $('eCat').value || 'transporte';
-  const desc = ($('eDesc').value || '').trim();
-  const amount = parseMoney($('eAmount').value);
+  if (_isSaving) return;
+  _isSaving = true;
+  try {
+    const date = normalizeISODate($('eDate') && $('eDate').value, todayISO());
+    const category = ($('eCat') ? $('eCat').value : 'transporte') || 'transporte';
+    const desc = ($('eDesc') ? $('eDesc').value : '').trim();
+    const amount = parseMoney($('eAmount') ? $('eAmount').value : 0);
 
-  if (!desc || amount <= 0) {
-    toast('preencha descrição e valor do gasto');
-    return;
-  }
-
-  if (S.editingExpenseId) {
-    const idx = S.expenses.findIndex(x => x.id === S.editingExpenseId);
-    if (idx >= 0) {
-      S.expenses[idx] = { ...S.expenses[idx], date, category, desc, amount };
+    if (!desc || amount <= 0) {
+      toast('preencha descrição e valor do gasto');
+      return;
     }
-    S.editingExpenseId = null;
-    invalidateIndexes();
-    persist();
-    toast('gasto atualizado');
-    renderView();
-    return;
-  }
 
-  S.expenses.unshift({
-    id: 'e_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-    date,
-    category,
-    desc,
-    amount
-  });
-  invalidateIndexes();
-  persist();
-  toast('gasto registrado');
-  renderView();
+    if (S.editingExpenseId) {
+      const idx = S.expenses.findIndex(x => x.id === S.editingExpenseId);
+      if (idx >= 0) {
+        S.expenses[idx] = { ...S.expenses[idx], date, category, desc, amount };
+      }
+      S.editingExpenseId = null;
+      invalidateIndexes();
+      persist(true);
+      toast('gasto atualizado');
+      renderView();
+      return;
+    }
+
+    S.expenses.unshift({
+      id: genId('e'),
+      date,
+      category,
+      desc,
+      amount
+    });
+    invalidateIndexes();
+    persist(true);
+    toast('gasto registrado');
+    renderView();
+  } finally {
+    _isSaving = false;
+  }
 }
 
 function startEditExpense(id) {
+  if (!S.expenses.some(x => x.id === id)) return;
   S.editingExpenseId = id;
   renderView();
 }
@@ -1074,7 +1254,7 @@ function removeExpense(id) {
   S.expenses = S.expenses.filter(x => x.id !== id);
   if (S.editingExpenseId === id) S.editingExpenseId = null;
   invalidateIndexes();
-  persist();
+  persist(true);
   toast('gasto removido');
   renderView();
 }
@@ -1086,7 +1266,7 @@ function exportBackupFile() {
   try {
     const payload = {
       app: 'ComprasPro',
-      version: 4,
+      version: 5,
       exportedAt: new Date().toISOString(),
       purchases: S.purchases,
       expenses: S.expenses,
@@ -1100,7 +1280,7 @@ function exportBackupFile() {
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast('backup exportado');
   } catch (e) {
     toast('não foi possível exportar o arquivo');
@@ -1118,11 +1298,12 @@ function importBackupFile(input) {
         toast('arquivo de backup inválido');
         return;
       }
-      S.purchases = data.purchases;
-      S.expenses = data.expenses;
-      S.supplierNotes = (data.supplierNotes && typeof data.supplierNotes === 'object') ? data.supplierNotes : {};
+      S.purchases = data.purchases.map((it, i) => sanitizePurchaseItem(it, i)).filter(Boolean);
+      S.expenses = data.expenses.map((it, i) => sanitizeExpenseItem(it, i)).filter(Boolean);
+      S.supplierNotes = sanitizeSupplierNotes(data.supplierNotes);
       S.editingId = null;
       S.editingExpenseId = null;
+      S.filterComprasSupplier = '';
       invalidateIndexes();
       persist(true);
       renderView();
@@ -1196,6 +1377,7 @@ function vLancamento() {
   ensureIndexes();
   const m = _idx.allMetrics;
   const editing = S.editingId ? S.purchases.find(x => x.id === S.editingId) : null;
+  if (S.editingId && !editing) S.editingId = null;
   const supInfo = editing ? getSupplierInfo(editing.supplier) : null;
 
   const formVals = editing ? {
@@ -1226,7 +1408,7 @@ function vLancamento() {
   const recentHtml = [];
   for (let i = 0; i < recentLimit; i++) {
     const p = S.purchases[i];
-    const sub = (Number(p.qty) || 0) * (Number(p.buyPrice) || 0);
+    const sub = safeNum(p.qty, 0) * safeNum(p.buyPrice, 0);
     recentHtml.push(`
       <div class="item">
         <div>
@@ -1315,7 +1497,7 @@ function vLancamento() {
             <button class="btn ghost" type="button" onclick="cancelEditPurchase()">cancelar</button>
             <button class="btn ok" type="submit">salvar alterações</button>
           </div>
-          <button class="btn" type="button" onclick="S.draft={date:($('fDate').value||todayISO()),supplier:capFirst($('fSupplier').value),contact:($('fContact').value||'').trim(),brand:''};S.editingId=null;renderView()">➕ acrescentar novo produto neste fornecedor</button>
+          <button class="btn" type="button" onclick="appendProductFromEditMode()">➕ acrescentar novo produto neste fornecedor</button>
         ` : `
           <button class="btn" type="submit">adicionar produto</button>
           <button class="btn ok" type="button" onclick="finalizeCurrentOrder()">finalizar pedido</button>
@@ -1367,17 +1549,47 @@ function vPecas() {
   `;
 }
 
+function setComprasStatusFilter(status) {
+  S.filterComprasStatus = ['todas', 'conferidas', 'pendentes'].includes(status) ? status : 'todas';
+  persist();
+  renderView();
+}
+
+function onComprasFilterChange() {
+  const supEl = $('filterComprasSupplier');
+  const dateEl = $('filterComprasDate');
+  if (supEl) S.filterComprasSupplier = supEl.value || '';
+  if (dateEl) S.filterComprasDate = normalizeISODate(dateEl.value, '');
+  persist();
+  renderComprasResults();
+}
+
+function clearComprasFilters() {
+  S.searchCompras = '';
+  S.filterComprasStatus = 'todas';
+  S.filterComprasSupplier = '';
+  S.filterComprasDate = '';
+  persist();
+  renderView();
+}
+
 function renderComprasResults() {
   ensureIndexes();
   const container = $('comprasResults');
   if (!container) return;
 
   const q = (S.searchCompras || '').trim().toLowerCase();
+  const statusFilter = S.filterComprasStatus || 'todas';
+  const supFilter = (S.filterComprasSupplier || '').trim();
+  const dateFilter = (S.filterComprasDate || '').trim();
+
+  const hasAnyFilter = Boolean(q || statusFilter !== 'todas' || supFilter || dateFilter);
+
   let m;
   let groupList;
   let filteredItems;
 
-  if (!q) {
+  if (!hasAnyFilter) {
     m = _idx.allMetrics;
     filteredItems = S.purchases;
     groupList = Array.from(_idx.supplierGroups.entries());
@@ -1386,14 +1598,20 @@ function renderComprasResults() {
     const groups = new Map();
     for (let i = 0; i < _idx.searchable.length; i++) {
       const entry = _idx.searchable[i];
-      const supNorm = capFirst(entry.item.supplier || 'Sem fornecedor');
+      const p = entry.item;
+      const supNorm = capFirst(p.supplier || 'Sem fornecedor');
+
+      if (supFilter && supNorm !== supFilter) continue;
+      if (dateFilter && (p.date || '') !== dateFilter) continue;
+      if (statusFilter === 'conferidas' && !p.received) continue;
+      if (statusFilter === 'pendentes' && p.received) continue;
+
       const supNote = (S.supplierNotes && S.supplierNotes[supNorm]) ? S.supplierNotes[supNorm].toLowerCase() : '';
-      if (entry.haystack.includes(q) || (supNote && supNote.includes(q))) {
-        const p = entry.item;
-        matched.push(p);
-        if (!groups.has(supNorm)) groups.set(supNorm, []);
-        groups.get(supNorm).push(p);
-      }
+      if (q && !entry.haystack.includes(q) && !(supNote && supNote.includes(q))) continue;
+
+      matched.push(p);
+      if (!groups.has(supNorm)) groups.set(supNorm, []);
+      groups.get(supNorm).push(p);
     }
     m = calcMetrics(matched);
     filteredItems = matched;
@@ -1402,7 +1620,7 @@ function renderComprasResults() {
 
   let receivedPieces = 0;
   for (let i = 0; i < filteredItems.length; i++) {
-    if (filteredItems[i].received) receivedPieces += (Number(filteredItems[i].qty) || 0);
+    if (filteredItems[i].received) receivedPieces += safeNum(filteredItems[i].qty, 0);
   }
 
   container.innerHTML = `
@@ -1441,8 +1659,8 @@ function renderComprasResults() {
             </div>
 
             ${items.map(it => {
-              const sub = (Number(it.qty) || 0) * (Number(it.buyPrice) || 0);
-              const sellSub = (Number(it.qty) || 0) * (Number(it.sellPrice) || 0);
+              const sub = safeNum(it.qty, 0) * safeNum(it.buyPrice, 0);
+              const sellSub = safeNum(it.qty, 0) * safeNum(it.sellPrice, 0);
               const mg = sellSub > 0 ? ((sellSub - sub) / sellSub) * 100 : 0;
               const isChecked = Boolean(it.received);
               return `
@@ -1485,7 +1703,7 @@ function renderComprasResults() {
             </div>
           </div>
         `;
-      }).join('') : '<small style="color:var(--mut)">nenhuma compra encontrada.</small>'}
+      }).join('') : '<small style="color:var(--mut)">nenhuma compra encontrada para o filtro selecionado.</small>'}
     </div>
   `;
 }
@@ -1498,14 +1716,45 @@ function onSearchComprasInput(val) {
 }
 
 function vCompras() {
+  ensureIndexes();
+  const suppliers = Array.from(_idx.supplierGroups.keys()).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const st = S.filterComprasStatus || 'todas';
+
   $('main').innerHTML = `
     <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <h2 style="margin:0">filtro de compras</h2>
+        <button class="lk" type="button" onclick="clearComprasFilters()">limpar filtros</button>
+      </div>
+
       <input
         id="searchComprasInput"
         value="${esc(S.searchCompras)}"
         placeholder="buscar fornecedor, marca, produto ou obs..."
         oninput="onSearchComprasInput(this.value)"
       >
+
+      <div class="chip-row" style="margin-top:10px;margin-bottom:4px">
+        <button class="chip ${st === 'todas' ? 'on' : ''}" type="button" onclick="setComprasStatusFilter('todas')">todas</button>
+        <button class="chip ${st === 'conferidas' ? 'on' : ''}" type="button" onclick="setComprasStatusFilter('conferidas')">✓ conferidas</button>
+        <button class="chip ${st === 'pendentes' ? 'on' : ''}" type="button" onclick="setComprasStatusFilter('pendentes')">pendentes</button>
+      </div>
+
+      <div class="row">
+        <div>
+          <label>fornecedor</label>
+          <select id="filterComprasSupplier" onchange="onComprasFilterChange()">
+            <option value="">todos os fornecedores</option>
+            ${suppliers.map(sup =>
+              `<option value="${esc(sup)}" ${S.filterComprasSupplier === sup ? 'selected' : ''}>${esc(sup)}</option>`
+            ).join('')}
+          </select>
+        </div>
+        <div>
+          <label>data da compra</label>
+          <input id="filterComprasDate" type="date" value="${esc(S.filterComprasDate)}" onchange="onComprasFilterChange()">
+        </div>
+      </div>
     </div>
     <div id="comprasResults"></div>
   `;
@@ -1519,6 +1768,7 @@ function vGastos() {
   const custoTotal = m.totalBuy + totalExpenses;
   const lucroReal = m.profit - totalExpenses;
   const ed = S.editingExpenseId ? S.expenses.find(x => x.id === S.editingExpenseId) : null;
+  if (S.editingExpenseId && !ed) S.editingExpenseId = null;
 
   $('main').innerHTML = `
     <div class="kpi">
@@ -1786,8 +2036,13 @@ function vRelatorios() {
    10. PÁGINA ENVIAR (EXPORTAÇÃO POR PERÍODO PARA OUTROS APPS)
    ========================================================= */
 function getFilteredDataByDateRange(startDate, endDate) {
-  const start = (startDate || '').trim();
-  const end = (endDate || '').trim();
+  let start = normalizeISODate(startDate, '');
+  let end = normalizeISODate(endDate, '');
+  if (start && end && start > end) {
+    const tmp = start;
+    start = end;
+    end = tmp;
+  }
 
   const purchases = S.purchases.filter(p => {
     const d = p.date || '';
@@ -1807,8 +2062,13 @@ function getFilteredDataByDateRange(startDate, endDate) {
 }
 
 function buildPeriodExportText() {
-  const start = S.exportStartDate || '';
-  const end = S.exportEndDate || '';
+  let start = normalizeISODate(S.exportStartDate, '');
+  let end = normalizeISODate(S.exportEndDate, '');
+  if (start && end && start > end) {
+    const tmp = start;
+    start = end;
+    end = tmp;
+  }
   const includeExp = S.exportIncludeExpenses !== false;
   const { purchases, expenses } = getFilteredDataByDateRange(start, end);
   const m = calcMetrics(purchases);
@@ -1856,7 +2116,7 @@ function buildPeriodExportText() {
 
   if (includeExp) {
     let expSum = 0;
-    for (let i = 0; i < expenses.length; i++) expSum += (Number(expenses[i].amount) || 0);
+    for (let i = 0; i < expenses.length; i++) expSum += safeNum(expenses[i].amount, 0);
     lines.push('');
     lines.push(`🧾 GASTOS DE VIAGEM (${brl(expSum)})`);
     if (expenses.length) {
@@ -1895,8 +2155,8 @@ function updateExportFilter() {
   const sEl = $('expStartDate');
   const eEl = $('expEndDate');
   const incEl = $('expIncludeExpenses');
-  if (sEl) S.exportStartDate = sEl.value || '';
-  if (eEl) S.exportEndDate = eEl.value || '';
+  if (sEl) S.exportStartDate = normalizeISODate(sEl.value, '');
+  if (eEl) S.exportEndDate = normalizeISODate(eEl.value, '');
   if (incEl) S.exportIncludeExpenses = incEl.checked;
   persist();
   renderView();
@@ -1945,8 +2205,8 @@ function downloadPeriodCSV() {
       p.brand || '',
       p.product || '',
       String(p.qty || 0),
-      String(Number(p.buyPrice || 0).toFixed(2)).replace('.', ','),
-      String(Number(p.sellPrice || 0).toFixed(2)).replace('.', ','),
+      String(safeNum(p.buyPrice, 0).toFixed(2)).replace('.', ','),
+      String(safeNum(p.sellPrice, 0).toFixed(2)).replace('.', ','),
       p.received ? 'Sim' : 'Pendente',
       p.notes || ''
     ]);
@@ -1963,7 +2223,7 @@ function downloadPeriodCSV() {
         '',
         ex.desc || '',
         '1',
-        String(Number(ex.amount || 0).toFixed(2)).replace('.', ','),
+        String(safeNum(ex.amount, 0).toFixed(2)).replace('.', ','),
         '0,00',
         '',
         ''
@@ -1983,7 +2243,7 @@ function downloadPeriodCSV() {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
   toast('planilha CSV baixada');
 }
 
@@ -2015,7 +2275,7 @@ function downloadPeriodJSON() {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
   toast('arquivo JSON do período baixado');
 }
 
@@ -2023,7 +2283,7 @@ function vEnviar() {
   const { purchases, expenses } = getFilteredDataByDateRange(S.exportStartDate, S.exportEndDate);
   const m = calcMetrics(purchases);
   let expSum = 0;
-  for (let i = 0; i < expenses.length; i++) expSum += (Number(expenses[i].amount) || 0);
+  for (let i = 0; i < expenses.length; i++) expSum += safeNum(expenses[i].amount, 0);
   const previewText = buildPeriodExportText();
 
   $('main').innerHTML = `
@@ -2096,11 +2356,11 @@ function buildAppDataSummaryForAI() {
     return `- Fornecedor: ${sup} | Peças: ${gm.totalQty} un. | Total gasto: ${brl(gm.totalBuy)} | Média por peça: ${brl(gm.avgBuy)} | Venda prev.: ${brl(gm.totalSell)} | Lucro prev.: ${brl(gm.profit)} | Marcas: ${info.brands.join(', ') || 'não informada'}${supNote}`;
   }).join('\n');
 
-  const itemsSummary = S.purchases.map(p =>
+  const itemsSummary = S.purchases.slice(0, 150).map(p =>
     `- ${p.date} | Fornecedor: ${capFirst(p.supplier)} | Marca: ${p.brand || '-'} | Produto: ${p.product} | Qtd: ${p.qty} | Conferido: ${p.received ? 'Sim' : 'Pendente'} | Compra: ${brl(p.buyPrice)} | Venda: ${brl(p.sellPrice)}${p.notes ? ' | Obs: ' + p.notes : ''}`
   ).join('\n');
 
-  const expensesSummary = S.expenses.map(e =>
+  const expensesSummary = S.expenses.slice(0, 100).map(e =>
     `- ${e.date} | ${e.category}: ${e.desc} = ${brl(e.amount)}`
   ).join('\n');
 
@@ -2336,6 +2596,9 @@ function refreshApp() {
       S.supplierNotes = fresh.supplierNotes || {};
       S.draft = fresh.draft;
       S.searchCompras = fresh.searchCompras;
+      S.filterComprasStatus = fresh.filterComprasStatus || 'todas';
+      S.filterComprasSupplier = fresh.filterComprasSupplier || '';
+      S.filterComprasDate = fresh.filterComprasDate || '';
       S.aiMessages = fresh.aiMessages;
     }
   } catch (e) {}
